@@ -38,6 +38,7 @@ OPENCODE_URL = "https://opencode.ai/inference/openai/v1/chat/completions"
 
 GROQ_API_KEY = os.getenv("GROQ_API_KEY", "")
 GROQ_VISION_MODEL = os.getenv("GROQ_VISION_MODEL", "llama-3.2-11b-vision-preview")
+GROQ_CHAT_MODEL = os.getenv("GROQ_CHAT_MODEL", "openai/gpt-oss-20b")
 GROQ_URL = "https://api.groq.com/openai/v1/chat/completions"
 
 HF_TOKEN = os.getenv("HF_TOKEN", "")
@@ -55,7 +56,7 @@ app.add_middleware(
 
 class ChatRequest(BaseModel):
     prompt: str
-    provider: Literal["auto", "gemini", "openai", "opencode"] = "auto"
+    provider: Literal["auto", "gemini", "groq", "openai", "opencode"] = "auto"
     context: Optional[dict[str, Any]] = None
 
 
@@ -87,6 +88,7 @@ def health():
         "status": "ok",
         "providers": {
             "gemini": bool(GEMINI_API_KEY),
+            "groq": bool(GROQ_API_KEY),
             "openai": bool(OPENAI_API_KEY),
             "opencode": bool(OPENCODE_API_KEY),
         },
@@ -112,6 +114,7 @@ def list_providers():
     return {
         "providers": [
             {"id": "gemini", "label": "Gemini", "model": GEMINI_MODEL, "configured": bool(GEMINI_API_KEY)},
+            {"id": "groq", "label": "Groq", "model": GROQ_CHAT_MODEL, "configured": bool(GROQ_API_KEY)},
             {"id": "openai", "label": "OpenAI", "model": OPENAI_MODEL, "configured": bool(OPENAI_API_KEY)},
             {"id": "opencode", "label": "OpenCode", "model": OPENCODE_MODEL, "configured": bool(OPENCODE_API_KEY)},
         ]
@@ -219,6 +222,25 @@ async def _call_openai(system_instruction: str, user_content: str) -> str:
     return data.get("choices", [{}])[0].get("message", {}).get("content", "")
 
 
+async def _call_groq(system_instruction: str, user_content: str) -> str:
+    async with httpx.AsyncClient(timeout=45.0) as client:
+        resp = await client.post(
+            GROQ_URL,
+            headers={"Authorization": f"Bearer {GROQ_API_KEY}", "Content-Type": "application/json"},
+            json={
+                "model": GROQ_CHAT_MODEL,
+                "messages": [
+                    {"role": "system", "content": system_instruction},
+                    {"role": "user", "content": user_content},
+                ],
+            },
+        )
+    if resp.status_code >= 400:
+        raise HTTPException(status_code=resp.status_code, detail=f"Groq error: {resp.text}")
+    data = resp.json()
+    return data.get("choices", [{}])[0].get("message", {}).get("content", "")
+
+
 async def _call_opencode(system_instruction: str, user_content: str) -> str:
     async with httpx.AsyncClient(timeout=45.0) as client:
         resp = await client.post(
@@ -256,6 +278,8 @@ async def ai_chat(req: ChatRequest):
         order = []
         if GEMINI_API_KEY:
             order.append("gemini")
+        if GROQ_API_KEY:
+            order.append("groq")
         if OPENAI_API_KEY:
             order.append("openai")
         if OPENCODE_API_KEY:
@@ -264,10 +288,10 @@ async def ai_chat(req: ChatRequest):
     if not order:
         raise HTTPException(
             status_code=503,
-            detail="No AI provider keys configured. Set GEMINI_API_KEY, OPENAI_API_KEY, or OPENCODE_API_KEY in .env.local.",
+            detail="No AI provider keys configured. Set GEMINI_API_KEY, GROQ_API_KEY, OPENAI_API_KEY, or OPENCODE_API_KEY.",
         )
 
-    last_error: Optional[Exception] = None
+    errors: list[str] = []
     for prov in order:
         try:
             if prov == "gemini":
@@ -275,6 +299,11 @@ async def ai_chat(req: ChatRequest):
                     raise HTTPException(status_code=400, detail="GEMINI_API_KEY is not configured.")
                 text = await _call_gemini(system_instruction, user_content)
                 return _format_ai_response(text, "Gemini", GEMINI_MODEL, context_sources)
+            if prov == "groq":
+                if not GROQ_API_KEY:
+                    raise HTTPException(status_code=400, detail="GROQ_API_KEY is not configured.")
+                text = await _call_groq(system_instruction, user_content)
+                return _format_ai_response(text, "Groq", GROQ_CHAT_MODEL, context_sources)
             if prov == "openai":
                 if not OPENAI_API_KEY:
                     raise HTTPException(status_code=400, detail="OPENAI_API_KEY is not configured.")
@@ -286,13 +315,11 @@ async def ai_chat(req: ChatRequest):
                 text = await _call_opencode(system_instruction, user_content)
                 return _format_ai_response(text, "OpenCode", OPENCODE_MODEL, context_sources)
         except HTTPException as exc:
-            last_error = exc
+            errors.append(f"{prov}: {exc.detail}")
             if req.provider != "auto":
                 raise exc
 
-    if last_error:
-        raise last_error
-    raise HTTPException(status_code=502, detail="All configured AI providers failed.")
+    raise HTTPException(status_code=502, detail=" | ".join(errors) if errors else "All configured AI providers failed.")
 
 
 @app.post("/api/simulate")
