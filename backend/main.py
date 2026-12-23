@@ -25,24 +25,28 @@ for _env_candidate in (_backend_dir / ".env.local", _backend_dir / ".env", _root
     if _env_candidate.is_file():
         load_dotenv(dotenv_path=_env_candidate)
 
-GEMINI_API_KEY = os.getenv("GEMINI_API_KEY", "")
-GEMINI_MODEL = os.getenv("GEMINI_MODEL", "gemini-3.5-flash-lite")
+def _clean_env(name: str, default: str = "") -> str:
+    return os.getenv(name, default).strip().strip('"').strip("'")
 
-OPENAI_API_KEY = os.getenv("OPENAI_API_KEY", "")
-OPENAI_MODEL = os.getenv("OPENAI_MODEL", "gpt-4o-mini")
-OPENAI_BASE_URL = os.getenv("OPENAI_BASE_URL", "https://api.openai.com/v1")
 
-OPENCODE_API_KEY = os.getenv("OPENCODE_API_KEY", "")
-OPENCODE_MODEL = os.getenv("OPENCODE_MODEL", "mimo-v2.6-flash-free")
+GEMINI_API_KEY = _clean_env("GEMINI_API_KEY")
+GEMINI_MODEL = _clean_env("GEMINI_MODEL", "gemini-3.5-flash-lite")
+
+OPENAI_API_KEY = _clean_env("OPENAI_API_KEY")
+OPENAI_MODEL = _clean_env("OPENAI_MODEL", "gpt-4o-mini")
+OPENAI_BASE_URL = _clean_env("OPENAI_BASE_URL", "https://api.openai.com/v1")
+
+OPENCODE_API_KEY = _clean_env("OPENCODE_API_KEY")
+OPENCODE_MODEL = _clean_env("OPENCODE_MODEL", "mimo-v2.6-flash-free")
 OPENCODE_URL = "https://opencode.ai/inference/openai/v1/chat/completions"
 
-GROQ_API_KEY = os.getenv("GROQ_API_KEY", "")
-GROQ_VISION_MODEL = os.getenv("GROQ_VISION_MODEL", "llama-3.2-11b-vision-preview")
-GROQ_CHAT_MODEL = os.getenv("GROQ_CHAT_MODEL", "openai/gpt-oss-20b")
+GROQ_API_KEY = _clean_env("GROQ_API_KEY")
+GROQ_VISION_MODEL = _clean_env("GROQ_VISION_MODEL", "llama-3.2-11b-vision-preview")
+GROQ_CHAT_MODEL = _clean_env("GROQ_CHAT_MODEL", "openai/gpt-oss-20b")
 GROQ_URL = "https://api.groq.com/openai/v1/chat/completions"
 
-HF_TOKEN = os.getenv("HF_TOKEN", "")
-HF_VISION_MODEL = os.getenv("HF_VISION_MODEL", "Qwen/Qwen2.5-VL-7B-Instruct")
+HF_TOKEN = _clean_env("HF_TOKEN")
+HF_VISION_MODEL = _clean_env("HF_VISION_MODEL", "Qwen/Qwen2.5-VL-7B-Instruct")
 
 app = FastAPI(title="AI Virtual IoT Lab – Multi-Model FastAPI Backend")
 
